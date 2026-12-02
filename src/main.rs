@@ -62,8 +62,10 @@ fn parse_options(arguments: &[OsString]) -> Result<Options, Box<dyn Error>> {
 }
 
 fn load_digest(path: Option<&Path>) -> Result<Option<Zeroizing<[u8; 32]>>, Box<dyn Error>> {
-    path.map(|value| load_keyfile(value).map_err(|error| -> Box<dyn Error> { error.to_string().into() }))
-        .transpose()
+    path.map(|value| {
+        load_keyfile(value).map_err(|error| -> Box<dyn Error> { error.to_string().into() })
+    })
+    .transpose()
 }
 
 fn print_info(filename: &str, size: u64, output: &Path) {

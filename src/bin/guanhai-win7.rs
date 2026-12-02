@@ -837,8 +837,9 @@ mod win7ui {
                 ))
             }
             Operation::Verify => {
-                let info = verify_file_monitored(&input, &password, digest.as_deref(), make_progress)
-                    .map_err(error_text)?;
+                let info =
+                    verify_file_monitored(&input, &password, digest.as_deref(), make_progress)
+                        .map_err(error_text)?;
                 Ok(format!(
                     "校验通过：{}（{} 字节）",
                     info.filename, info.original_size

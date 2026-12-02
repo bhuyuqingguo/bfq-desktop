@@ -644,7 +644,9 @@ pub fn migrate_en3(
     keyfile: Option<&[u8; 32]>,
     output: Option<&Path>,
 ) -> Result<FileInfo> {
-    migrate_en3_monitored(archive, old_password, new_password, keyfile, output, |_| Ok(()))
+    migrate_en3_monitored(archive, old_password, new_password, keyfile, output, |_| {
+        Ok(())
+    })
 }
 
 pub fn migrate_en3_monitored<F: FnMut(u64) -> io::Result<()>>(
@@ -663,7 +665,8 @@ pub fn migrate_en3_monitored<F: FnMut(u64) -> io::Result<()>>(
         .map(Path::to_path_buf)
         .unwrap_or_else(|| archive.with_extension(BFQ_EXTENSION));
     atomic_write(&output, |file| {
-        let mut encoder = ModernEncoder::new(file, new_password, keyfile, &filename, original_size)?;
+        let mut encoder =
+            ModernEncoder::new(file, new_password, keyfile, &filename, original_size)?;
         decoder.decode_to(&mut encoder)?;
         encoder.finish()
     })?;

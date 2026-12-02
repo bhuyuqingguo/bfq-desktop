@@ -87,7 +87,9 @@ fn execute(
             request.rename_existing,
             progress,
         ),
-        Operation::Verify => verify_file_monitored(&request.input, &request.password, digest, progress),
+        Operation::Verify => {
+            verify_file_monitored(&request.input, &request.password, digest, progress)
+        }
         Operation::Migrate => {
             let new_password = request
                 .new_password
@@ -148,11 +150,7 @@ fn run(cancel_file: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
     let mut request_bytes = Vec::new();
     io::stdin().lock().read_to_end(&mut request_bytes)?;
     let request: Request = serde_json::from_slice(&request_bytes)?;
-    let keyfile = request
-        .keyfile
-        .as_deref()
-        .map(load_keyfile)
-        .transpose()?;
+    let keyfile = request.keyfile.as_deref().map(load_keyfile).transpose()?;
     let prepared = if matches!(request.operation, Operation::Pack) {
         Some(prepare_input(&request.input, request.compress)?)
     } else {

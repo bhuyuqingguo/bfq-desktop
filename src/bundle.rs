@@ -143,7 +143,14 @@ pub fn encrypt_prepared_monitored<F: FnMut(u64) -> io::Result<()>>(
     let stream_size = prepared.stream_size();
     let reader = MonitoredReader::new(File::open(&prepared.path)?, on_progress);
     atomic_write(&output, |file| {
-        encrypt(reader, file, password, keyfile, &prepared.filename, stream_size)
+        encrypt(
+            reader,
+            file,
+            password,
+            keyfile,
+            &prepared.filename,
+            stream_size,
+        )
     })?;
     Ok(FileInfo {
         filename: prepared.filename,
@@ -316,8 +323,16 @@ mod tests {
         fs::write(source.join("说明.txt"), b"hello folder").unwrap();
         fs::create_dir(source.join("空目录")).unwrap();
         let archive = root.path().join("资料.bfq");
-        encrypt_path_monitored(&source, "password", None, Some(&archive), true, false, |_| Ok(()))
-            .unwrap();
+        encrypt_path_monitored(
+            &source,
+            "password",
+            None,
+            Some(&archive),
+            true,
+            false,
+            |_| Ok(()),
+        )
+        .unwrap();
         fs::remove_dir_all(&source).unwrap();
         let restored =
             decrypt_path_monitored(&archive, "password", None, None, false, |_| Ok(())).unwrap();
@@ -327,7 +342,8 @@ mod tests {
             b"hello folder"
         );
         assert!(restored.output.join("空目录").is_dir());
-        let renamed = decrypt_path_monitored(&archive, "password", None, None, true, |_| Ok(())).unwrap();
+        let renamed =
+            decrypt_path_monitored(&archive, "password", None, None, true, |_| Ok(())).unwrap();
         assert_eq!(renamed.output, root.path().join("资料-1"));
     }
 
@@ -337,8 +353,16 @@ mod tests {
         let source = root.path().join("重复.txt");
         fs::write(&source, vec![42; 100_000]).unwrap();
         let archive = root.path().join("压缩.bfq");
-        encrypt_path_monitored(&source, "password", None, Some(&archive), true, false, |_| Ok(()))
-            .unwrap();
+        encrypt_path_monitored(
+            &source,
+            "password",
+            None,
+            Some(&archive),
+            true,
+            false,
+            |_| Ok(()),
+        )
+        .unwrap();
         assert!(archive.metadata().unwrap().len() < source.metadata().unwrap().len());
         fs::remove_file(&source).unwrap();
         let restored =
@@ -411,16 +435,13 @@ mod tests {
         assert!(failed.is_err());
 
         // Correct password + key file restores the content.
-        let restored = decrypt_path_monitored(
-            &archive,
-            "password",
-            Some(&digest),
-            None,
-            false,
-            |_| Ok(()),
-        )
-        .unwrap();
-        assert_eq!(fs::read(restored.output).unwrap(), b"keyfile protected content");
+        let restored =
+            decrypt_path_monitored(&archive, "password", Some(&digest), None, false, |_| Ok(()))
+                .unwrap();
+        assert_eq!(
+            fs::read(restored.output).unwrap(),
+            b"keyfile protected content"
+        );
 
         // Key file given for a non-keyfile archive is rejected early.
         let plain = root.path().join("普通.txt");
