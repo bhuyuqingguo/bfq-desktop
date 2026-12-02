@@ -64,7 +64,7 @@ function updateMode(next: Mode) {
   $("pack-options").hidden = mode !== "pack"; $("strength-meter").hidden = !["pack", "migrate"].includes(mode); $("output-block").hidden = mode === "verify"; $("keyfile-group").hidden = mode === "recover";
   confirmPassword.value = ""; newPassword.value = ""; renderKeyfile(); renderPaths(); validate();
 }
-function renderKeyfile() { $<HTMLInputElement>("keyfile").value = selectedKeyfile; $("keyfile").placeholder = selectedKeyfile ? "" : "不使用密钥文件"; }
+function renderKeyfile() { const input = $<HTMLInputElement>("keyfile"); input.value = selectedKeyfile; input.placeholder = selectedKeyfile ? "" : "不使用密钥文件"; }
 async function chooseKeyfile() {
   const path = await open({ multiple: false, directory: false }) as string | null;
   if (path) { selectedKeyfile = path; renderKeyfile(); }
