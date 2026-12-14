@@ -174,6 +174,7 @@ main { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1.34fr) m
 .drop-zone:hover { background: var(--paper-light); transform: translateY(-2px); }
 .drop-zone::after { content: "DROP / SELECT"; position: absolute; right: 13px; bottom: 10px; color: var(--muted); font: 8px var(--mono); letter-spacing: .08em; opacity: .65; }
 .drop-zone.dragging { background: var(--paper-light); outline: 2px solid var(--seal); outline-offset: -7px; transform: scale(.99); }
+body.drag-over::after { content: "松开以放入文件"; position: fixed; inset: 10px; z-index: 60; display: flex; align-items: center; justify-content: center; pointer-events: none; border: 2px dashed var(--seal); border-radius: 18px; background: color-mix(in srgb, var(--paper-light) 82%, transparent); color: var(--ink); font-size: 15px; font-weight: 650; letter-spacing: .1em; }
 .drop-zone svg { width: 46px; height: 46px; margin-bottom: 9px; overflow: visible; fill: none; stroke-width: 1.35; }
 .file-outline { stroke: var(--sea); transform-origin: center; }
 .file-wave { stroke: var(--seal); stroke-dasharray: 60; stroke-dashoffset: 0; }
