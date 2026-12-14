@@ -1,6 +1,7 @@
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
@@ -122,7 +123,40 @@ document.addEventListener("pointerdown", event => { const target = event.target 
 $("file-column").addEventListener("pointermove", event => { if (!appearance.motion) return; const column = event.currentTarget as HTMLElement, b = column.getBoundingClientRect(); column.style.setProperty("--pointer-x", String(((event.clientX - b.left) / b.width - .5) * 2)); column.style.setProperty("--pointer-y", String(((event.clientY - b.top) / b.height - .5) * 2)); });
 void listen<Progress>("operation-progress", event => { const p = event.payload; $("progress-status").textContent = `${formatBytes(p.processed)} / ${formatBytes(p.total)}`; $("progress-percent").textContent = `${p.percent}%`; $("progress-fill").style.width = `${p.percent}%`; $("progress-fill").parentElement?.setAttribute("aria-valuenow", String(p.percent)); });
 function formatBytes(bytes: number) { if (bytes < 1024) return `${bytes} B`; if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`; return `${(bytes / 1048576).toFixed(1)} MB`; }
-void getCurrentWindow().onDragDropEvent(event => { const type = event.payload.type; $("drop-zone").classList.toggle("dragging", type === "enter" || type === "over"); if (type === "drop" && !running && event.payload.paths.length) setInputs(event.payload.paths); });
+function extensionOf(path: string) { const name = basename(path).toLowerCase(); const dot = name.lastIndexOf("."); return dot > 0 ? name.slice(dot) : ""; }
+function acceptedExtensions(target: Mode): string[] | null { return target === "pack" ? null : ["unpack", "verify"].includes(target) ? [".bfq"] : [".en3"]; }
+let lastDropAt = 0;
+function handleDropPaths(paths: string[]) {
+  const accepted = acceptedExtensions(mode);
+  const ok = accepted ? paths.filter(path => accepted.includes(extensionOf(path))) : paths;
+  const rejected = paths.length - ok.length;
+  if (!ok.length) {
+    validation.textContent = rejected ? `当前模式只接受 ${accepted!.join(" / ")} 文件` : "没有可识别的文件";
+    validation.classList.add("error");
+    return;
+  }
+  setInputs(ok);
+  if (rejected) { validation.textContent = `已接受 ${ok.length} 项，另有 ${rejected} 项类型不符已忽略`; validation.classList.remove("error"); }
+}
+function handleDragEvent(payload: DragDropEvent) {
+  const dragging = payload.type === "enter" || payload.type === "over";
+  document.body.classList.toggle("drag-over", dragging);
+  $("drop-zone").classList.toggle("dragging", dragging);
+  if (payload.type !== "drop") return;
+  document.body.classList.remove("drag-over");
+  if (running || !payload.paths.length) return;
+  const now = Date.now();
+  if (now - lastDropAt < 400) return;
+  lastDropAt = now;
+  handleDropPaths(payload.paths);
+}
+async function setupDragDrop() {
+  const registered: Promise<unknown>[] = [];
+  try { registered.push(getCurrentWebview().onDragDropEvent(event => handleDragEvent(event.payload))); } catch { /* Window-level registration below still applies. */ }
+  try { registered.push(getCurrentWindow().onDragDropEvent(event => handleDragEvent(event.payload))); } catch { /* Webview-level registration above still applies. */ }
+  await Promise.allSettled(registered);
+}
+void setupDragDrop();
 let audioContext: AudioContext | null = null, startupSoundPlayed = false, startupSoundPending = false;
 async function playChime() { const AudioConstructor = window.AudioContext ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext; if (!AudioConstructor) throw new Error("Audio unavailable"); audioContext ??= new AudioConstructor(); if (audioContext.state === "suspended") await audioContext.resume(); if (audioContext.state !== "running") throw new Error("Audio locked"); const now = audioContext.currentTime + .015, master = audioContext.createGain(); master.gain.setValueAtTime(.16, now); master.connect(audioContext.destination); [392, 523.25, 659.25].forEach((frequency, index) => { const start = now + index * .105, oscillator = audioContext!.createOscillator(), gain = audioContext!.createGain(); oscillator.type = index === 2 ? "sine" : "triangle"; oscillator.frequency.setValueAtTime(frequency, start); gain.gain.setValueAtTime(.0001, start); gain.gain.exponentialRampToValueAtTime(index === 2 ? .24 : .16, start + .025); gain.gain.exponentialRampToValueAtTime(.0001, start + .52); oscillator.connect(gain); gain.connect(master); oscillator.start(start); oscillator.stop(start + .55); }); }
 async function tryStartupChime(preview = false) { if (!appearance.sound || (startupSoundPlayed && !preview)) return; try { await playChime(); if (!preview) startupSoundPlayed = true; startupSoundPending = false; } catch { if (!preview) startupSoundPending = true; } }
