@@ -63,7 +63,7 @@
 
         <div class="sidebar-foot">
           <div><span class="local-dot"></span>本地处理，不经过网络</div>
-          <p>文件只在这台设备上处理<br />口令不保存，也不上传</p>
+          <p>文件只在这台设备上处理<br />口令默认不保存，也不上传</p>
           <span class="sidebar-motto">八分封存，原貌复归。</span>
         </div>
       </aside>
@@ -73,6 +73,7 @@
           <div class="breadcrumb"><span>观海</span><i>/</i><strong>文件封装与恢复</strong></div>
           <div class="utility-actions">
             <span class="local-pill"><i></i>仅在本机处理</span>
+            <button id="history-toggle" class="appearance-toggle" type="button" aria-expanded="false" aria-controls="history-panel">历史记录</button>
             <button id="appearance-toggle" class="appearance-toggle" type="button" aria-expanded="false" aria-controls="appearance-panel">
               <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="7" r="3"></circle><circle cx="14" cy="7" r="3"></circle><circle cx="7" cy="14" r="3"></circle><path d="M11 14h6v3h-6z"></path></svg>
               外观
@@ -96,6 +97,28 @@
           <div class="setting-row"><div><strong>开场声音</strong><small>印记合拢时，响起短促提示音</small></div><button id="sound-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="开场声音"><span></span></button></div>
           <button id="preview-sound" class="preview-sound" type="button">试听开场声音 <span>↗</span></button>
           <div class="setting-row"><div><strong>灵活动效</strong><small>几何色块、印记与完成反馈</small></div><button id="motion-toggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="灵活动效"><span></span></button></div>
+        </section>
+
+        <section id="history-panel" class="history-panel" aria-label="历史封装与口令备份" hidden>
+          <div class="history-head">
+            <div><strong>历史封装记录</strong><p>查看历史封装过的 BFQ 包与备份口令（仅在本机）。</p></div>
+            <button id="history-close" type="button" aria-label="关闭历史记录">×</button>
+          </div>
+          <div class="history-tools">
+            <input id="history-master" type="password" placeholder="输入统一密码，解锁查看口令明文" autocomplete="off" />
+            <button id="history-unlock" type="button">解锁查看</button>
+            <button id="history-lock" type="button" hidden>锁定</button>
+            <button id="history-change-master" type="button" title="用新的统一密码重新加密所有备份">修改统一密码</button>
+          </div>
+          <div class="history-tools">
+            <input id="history-search" type="text" placeholder="搜索文件名、路径…" autocomplete="off" />
+            <span id="history-lock-state" class="history-state">已锁定</span>
+            <button id="history-refresh" type="button">刷新</button>
+            <button id="history-open-folder" type="button">索引位置</button>
+            <button id="history-clear" type="button" class="danger">清空全部</button>
+          </div>
+          <p class="history-warning">保护方式：口令保存在<strong>与加密包同一目录</strong>的 <code>加密包名.bfq.pwd</code> 文件中，并用你的<strong>统一密码</strong>加密（和封装包同一套加密保护）。列表只记录位置不存口令；只有输入统一密码才能解开查看。<strong>统一密码忘了就无法找回，请记牢。</strong></p>
+          <div id="history-list" class="history-list"></div>
         </section>
 
         <main>
@@ -170,10 +193,14 @@
               <div id="strength-meter" class="strength-meter"><div><span>口令强度</span><strong id="strength-label">等待输入</strong></div><div class="strength-track"><i id="strength-fill"></i></div><small>建议使用 14 位以上、包含不同字符的口令</small></div>
               <div class="password-tools">
                 <button id="generate-password" class="text-button" type="button">生成随机口令</button>
-                <span>不保存 · 不上传 · 完成后清空</span>
+                <span>默认不保存 · 不上传</span>
               </div>
             </div>
-            <div class="pack-options"><span id="pack-options"><label><input id="compress" type="checkbox" /> 封装前压缩</label></span><label><input id="rename-existing" type="checkbox" /> 重名时自动改名</label></div>
+            <div class="pack-options"><span id="pack-options"><label><input id="compress" type="checkbox" /> 压缩内容（文本类更省空间）</label></span><label><input id="rename-existing" type="checkbox" /> 重名时自动改名</label></div>
+            <div id="save-password-group" class="save-password-box">
+              <div class="save-password-row"><label><input id="save-password" type="checkbox" /> 备份口令到加密包旁（.pwd）</label><small>和加密包同目录，方便一起保管</small></div>
+              <div id="master-password-wrap" class="master-input" hidden><input id="master-password" type="password" autocomplete="off" placeholder="设置统一密码（以后用它查看备份口令）" /></div>
+            </div>
             <div class="action-area">
               <button id="execute" class="execute-button" type="button" disabled>开始封装</button>
               <p id="validation-message" class="validation-message">请选择输入文件并填写口令</p>

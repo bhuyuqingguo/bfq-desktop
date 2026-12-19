@@ -1,4 +1,4 @@
-use en3_recovery::modern::{CHUNK_SIZE, decrypt, decrypt_file, encrypt, migrate_en3};
+use en3_recovery::modern::{decrypt, decrypt_file, encrypt, migrate_en3, CHUNK_SIZE};
 use std::fs;
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
@@ -35,11 +35,9 @@ fn decrypt_bytes(archive: &[u8], password: &str) -> Result<(String, Vec<u8>), St
 fn roundtrip_covers_multiple_chunks_and_encrypted_filename() {
     let expected = test_data(200_000);
     let archive = encrypt_bytes(&expected, "correct horse battery staple");
-    assert!(
-        archive
-            .windows(b"secret-name.bin".len())
-            .all(|window| window != b"secret-name.bin")
-    );
+    assert!(archive
+        .windows(b"secret-name.bin".len())
+        .all(|window| window != b"secret-name.bin"));
     let (filename, plaintext) = decrypt_bytes(&archive, "correct horse battery staple").unwrap();
     assert_eq!(filename, "secret-name.bin");
     assert_eq!(plaintext, expected);
@@ -200,4 +198,29 @@ fn failed_file_decryption_leaves_no_output() {
     assert!(!recovered.exists());
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
     fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn in_memory_sidecar_password_roundtrip() {
+    let plain = br#"{"password":"my-sealed-pass"}"#;
+    let mut encrypted = Vec::new();
+    let mut reader = plain.as_slice();
+    encrypt(
+        &mut reader,
+        &mut encrypted,
+        "unified-master-pw",
+        None,
+        "backup.json",
+        plain.len() as u64,
+    )
+    .unwrap();
+
+    let mut wrong_out = Vec::new();
+    let mut wrong_reader = encrypted.as_slice();
+    assert!(decrypt(&mut wrong_reader, &mut wrong_out, "wrong-master", None).is_err());
+
+    let mut out = Vec::new();
+    let mut reader2 = encrypted.as_slice();
+    decrypt(&mut reader2, &mut out, "unified-master-pw", None).unwrap();
+    assert_eq!(out, plain);
 }
