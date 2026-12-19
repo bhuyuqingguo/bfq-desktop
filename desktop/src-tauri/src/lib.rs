@@ -435,10 +435,8 @@ fn delete_history_entry(app: AppHandle, id: String, remove_files: bool) -> Resul
     let path = history_file(&app)?;
     let _guard = lock_history();
     let mut entries = read_entries(&path);
-    if remove_files {
-        if let Some(entry) = entries.iter().find(|entry| entry.id == id) {
-            let _ = fs::remove_file(&entry.sidecar_path);
-        }
+    if let Some(entry) = entries.iter().find(|entry| remove_files && entry.id == id) {
+        let _ = fs::remove_file(&entry.sidecar_path);
     }
     entries.retain(|entry| entry.id != id);
     write_entries(&path, &entries)
