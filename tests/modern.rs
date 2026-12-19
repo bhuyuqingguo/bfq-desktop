@@ -1,4 +1,4 @@
-use en3_recovery::modern::{decrypt, decrypt_file, encrypt, migrate_en3, CHUNK_SIZE};
+use en3_recovery::modern::{CHUNK_SIZE, decrypt, decrypt_file, encrypt, migrate_en3};
 use std::fs;
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
@@ -35,9 +35,11 @@ fn decrypt_bytes(archive: &[u8], password: &str) -> Result<(String, Vec<u8>), St
 fn roundtrip_covers_multiple_chunks_and_encrypted_filename() {
     let expected = test_data(200_000);
     let archive = encrypt_bytes(&expected, "correct horse battery staple");
-    assert!(archive
-        .windows(b"secret-name.bin".len())
-        .all(|window| window != b"secret-name.bin"));
+    assert!(
+        archive
+            .windows(b"secret-name.bin".len())
+            .all(|window| window != b"secret-name.bin")
+    );
     let (filename, plaintext) = decrypt_bytes(&archive, "correct horse battery staple").unwrap();
     assert_eq!(filename, "secret-name.bin");
     assert_eq!(plaintext, expected);
