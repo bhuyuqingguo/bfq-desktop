@@ -1,6 +1,7 @@
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
@@ -51,6 +52,7 @@ function validate(showError = false) {
   else if (mode === "migrate" && !newPassword.value) message = "请输入新 BFQ 口令";
   else if ((mode === "pack" || mode === "migrate") && !confirmPassword.value) message = "请再次输入口令";
   else if ((mode === "pack" || mode === "migrate") && currentNewPassword() !== confirmPassword.value) message = "两次输入的口令不一致";
+  else if (["pack", "migrate"].includes(mode) && $<HTMLInputElement>("save-password").checked && !$<HTMLInputElement>("master-password").value.trim()) message = "勾选口令备份后，请设置统一密码";
   execute.disabled = running || Boolean(message);
   if (!running) { validation.textContent = message || `准备就绪 · ${selectedInputs.length} 项`; validation.classList.toggle("error", showError && Boolean(message)); }
   passwordStrength(); return !message;
@@ -62,6 +64,7 @@ function updateMode(next: Mode) {
   $("password-label").textContent = copy.password; execute.textContent = copy.action; $("format-title").textContent = copy.title; $("format-description").textContent = copy.description;
   $("new-password-group").hidden = mode !== "migrate"; $("confirm-group").hidden = !["pack", "migrate"].includes(mode); $("generate-password").hidden = !["pack", "migrate"].includes(mode);
   $("pack-options").hidden = mode !== "pack"; $("strength-meter").hidden = !["pack", "migrate"].includes(mode); $("output-block").hidden = mode === "verify"; $("keyfile-group").hidden = mode === "recover";
+  $("save-password-group").hidden = !["pack", "migrate"].includes(mode);
   confirmPassword.value = ""; newPassword.value = ""; renderKeyfile(); renderPaths(); validate();
 }
 function renderKeyfile() { const input = $<HTMLInputElement>("keyfile"); input.value = selectedKeyfile; input.placeholder = selectedKeyfile ? "" : "不使用密钥文件"; }
@@ -96,7 +99,7 @@ async function runOperation() {
   for (let index = 0; index < selectedInputs.length; index++) {
     const input = selectedInputs[index]; $("progress-status").textContent = `第 ${index + 1}/${selectedInputs.length} 项 · ${basename(input)}`;
     try {
-      const response = await invoke<OperationResult>("execute_operation", { request: { operation: mode, input, password: password.value, newPassword: mode === "migrate" ? newPassword.value : null, output: selectedInputs.length === 1 ? selectedOutput || null : null, keyfile: selectedKeyfile || null, compress: $<HTMLInputElement>("compress").checked, renameExisting: $<HTMLInputElement>("rename-existing").checked } });
+      const response = await invoke<OperationResult>("execute_operation", { request: { operation: mode, input, password: password.value, newPassword: mode === "migrate" ? newPassword.value : null, output: selectedInputs.length === 1 ? selectedOutput || null : null, keyfile: selectedKeyfile || null, compress: $<HTMLInputElement>("compress").checked, renameExisting: $<HTMLInputElement>("rename-existing").checked, savePassword: $<HTMLInputElement>("save-password").checked && ["pack", "migrate"].includes(mode), masterPassword: $<HTMLInputElement>("master-password").value.trim() || null } });
       succeeded.push(mode === "verify" ? `${basename(input)}：完整` : response.output);
     } catch (error) { const message = friendlyError(error); failed.push(`${basename(input)}：${message}`); if (message.includes("已取消")) { cancelled = true; break; } }
   }
@@ -122,11 +125,129 @@ document.addEventListener("pointerdown", event => { const target = event.target 
 $("file-column").addEventListener("pointermove", event => { if (!appearance.motion) return; const column = event.currentTarget as HTMLElement, b = column.getBoundingClientRect(); column.style.setProperty("--pointer-x", String(((event.clientX - b.left) / b.width - .5) * 2)); column.style.setProperty("--pointer-y", String(((event.clientY - b.top) / b.height - .5) * 2)); });
 void listen<Progress>("operation-progress", event => { const p = event.payload; $("progress-status").textContent = `${formatBytes(p.processed)} / ${formatBytes(p.total)}`; $("progress-percent").textContent = `${p.percent}%`; $("progress-fill").style.width = `${p.percent}%`; $("progress-fill").parentElement?.setAttribute("aria-valuenow", String(p.percent)); });
 function formatBytes(bytes: number) { if (bytes < 1024) return `${bytes} B`; if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`; return `${(bytes / 1048576).toFixed(1)} MB`; }
-void getCurrentWindow().onDragDropEvent(event => { const type = event.payload.type; $("drop-zone").classList.toggle("dragging", type === "enter" || type === "over"); if (type === "drop" && !running && event.payload.paths.length) setInputs(event.payload.paths); });
+function extensionOf(path: string) { const name = basename(path).toLowerCase(); const dot = name.lastIndexOf("."); return dot > 0 ? name.slice(dot) : ""; }
+function acceptedExtensions(target: Mode): string[] | null { return target === "pack" ? null : ["unpack", "verify"].includes(target) ? [".bfq"] : [".en3"]; }
+let lastDropAt = 0;
+function handleDropPaths(paths: string[]) {
+  const accepted = acceptedExtensions(mode);
+  const ok = accepted ? paths.filter(path => accepted.includes(extensionOf(path))) : paths;
+  const rejected = paths.length - ok.length;
+  if (!ok.length) {
+    validation.textContent = rejected ? `当前模式只接受 ${accepted!.join(" / ")} 文件` : "没有可识别的文件";
+    validation.classList.add("error");
+    return;
+  }
+  setInputs(ok);
+  if (rejected) { validation.textContent = `已接受 ${ok.length} 项，另有 ${rejected} 项类型不符已忽略`; validation.classList.remove("error"); }
+}
+function handleDragEvent(payload: DragDropEvent) {
+  const dragging = payload.type === "enter" || payload.type === "over";
+  document.body.classList.toggle("drag-over", dragging);
+  $("drop-zone").classList.toggle("dragging", dragging);
+  if (payload.type !== "drop") return;
+  document.body.classList.remove("drag-over");
+  if (running || !payload.paths.length) return;
+  const now = Date.now();
+  if (now - lastDropAt < 400) return;
+  lastDropAt = now;
+  handleDropPaths(payload.paths);
+}
+async function setupDragDrop() {
+  const registered: Promise<unknown>[] = [];
+  try { registered.push(getCurrentWebview().onDragDropEvent(event => handleDragEvent(event.payload))); } catch { /* Window-level registration below still applies. */ }
+  try { registered.push(getCurrentWindow().onDragDropEvent(event => handleDragEvent(event.payload))); } catch { /* Webview-level registration above still applies. */ }
+  await Promise.allSettled(registered);
+}
+void setupDragDrop();
 let audioContext: AudioContext | null = null, startupSoundPlayed = false, startupSoundPending = false;
 async function playChime() { const AudioConstructor = window.AudioContext ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext; if (!AudioConstructor) throw new Error("Audio unavailable"); audioContext ??= new AudioConstructor(); if (audioContext.state === "suspended") await audioContext.resume(); if (audioContext.state !== "running") throw new Error("Audio locked"); const now = audioContext.currentTime + .015, master = audioContext.createGain(); master.gain.setValueAtTime(.16, now); master.connect(audioContext.destination); [392, 523.25, 659.25].forEach((frequency, index) => { const start = now + index * .105, oscillator = audioContext!.createOscillator(), gain = audioContext!.createGain(); oscillator.type = index === 2 ? "sine" : "triangle"; oscillator.frequency.setValueAtTime(frequency, start); gain.gain.setValueAtTime(.0001, start); gain.gain.exponentialRampToValueAtTime(index === 2 ? .24 : .16, start + .025); gain.gain.exponentialRampToValueAtTime(.0001, start + .52); oscillator.connect(gain); gain.connect(master); oscillator.start(start); oscillator.stop(start + .55); }); }
 async function tryStartupChime(preview = false) { if (!appearance.sound || (startupSoundPlayed && !preview)) return; try { await playChime(); if (!preview) startupSoundPlayed = true; startupSoundPending = false; } catch { if (!preview) startupSoundPending = true; } }
 $("preview-sound").addEventListener("click", () => void tryStartupChime(true)); window.addEventListener("pointerdown", () => { if (startupSoundPending && !splashDismissed) void tryStartupChime(); }, { passive: true });
+type HistoryItem = { id: string; archivePath: string; sidecarPath: string; archiveName: string; sourceName: string; createdAtMs: number; archiveSize: number; keyfilePath: string | null; archiveExists: boolean; sidecarExists: boolean };
+let historyItems: HistoryItem[] = [], historyRevealed = new Set<string>(), unlockedPasswords = new Map<string, string>(), unlockedMaster = "";
+function formatTime(ms: number) { return new Date(ms).toLocaleString("zh-CN", { hour12: false }); }
+function updateLockState() {
+  const locked = unlockedPasswords.size === 0;
+  if (locked && !["统一密码不正确，无法解开备份", "请先输入统一密码", "当前没有可解锁的备份文件"].includes($("history-lock-state").dataset.transient ?? "")) $("history-lock-state").textContent = "已锁定（口令已隐藏）";
+  else if (!locked) $("history-lock-state").textContent = `已解锁 ${unlockedPasswords.size}/${historyItems.length} 条`;
+  $<HTMLButtonElement>("history-lock").hidden = locked;
+  $<HTMLButtonElement>("history-unlock").textContent = locked ? "解锁查看" : "重新解锁";
+}
+function renderHistory() {
+  const keyword = $<HTMLInputElement>("history-search").value.trim().toLowerCase();
+  const filtered = historyItems.filter(item => !keyword || item.archivePath.toLowerCase().includes(keyword) || item.sourceName.toLowerCase().includes(keyword));
+  const container = $("history-list");
+  updateLockState();
+  if (!filtered.length) { container.innerHTML = `<p class="history-empty">${historyItems.length ? "没有匹配的记录" : "还没有历史封装记录。勾选「备份口令到加密包旁」后封装，记录会出现在这里。"}</p>`; return; }
+  container.innerHTML = filtered.map(item => {
+    const known = unlockedPasswords.get(item.sidecarPath);
+    const shown = known !== undefined && historyRevealed.has(item.id);
+    const badges = [`<span class="history-badge ${item.archiveExists ? "ok" : "missing"}">${item.archiveExists ? "加密包在" : "加密包已移动"}</span>`,
+      `<span class="history-badge ${item.sidecarExists ? "ok" : "missing"}">${item.sidecarExists ? "备份在" : "备份缺失"}</span>`];
+    if (item.keyfilePath) badges.push(`<span class="history-badge key">需密钥文件：${escapeHtml(basename(item.keyfilePath))}</span>`);
+    const secretText = !item.sidecarExists ? "口令备份文件不在原目录" : known === undefined ? "输入统一密码解锁后显示" : shown ? escapeHtml(known) : "••••••••••";
+    return `<article class="history-card" data-id="${escapeHtml(item.id)}">
+      <div class="history-card-head"><strong>${escapeHtml(item.archiveName)}</strong>${badges.join("")}<time>${formatTime(item.createdAtMs)}</time></div>
+      <p class="history-path">加密包：${escapeHtml(item.archivePath)}</p>
+      <p class="history-path">口令备份：${escapeHtml(item.sidecarPath)}</p>
+      <p class="history-meta">大小 ${formatBytes(item.archiveSize)} · 来自 ${escapeHtml(item.sourceName)}</p>
+      <div class="history-secret"><span class="history-password">${secretText}</span>${known !== undefined ? `<button type="button" data-action="reveal">${shown ? "隐藏" : "显示"}</button><button type="button" data-action="copy">复制口令</button>` : ""}</div>
+      <div class="history-actions"><button type="button" data-action="locate">打开所在位置</button><button type="button" data-action="path">复制路径</button><button type="button" data-action="delete" class="danger">删除记录与备份</button></div>
+    </article>`;
+  }).join("");
+}
+async function loadHistory() { try { historyItems = await invoke<HistoryItem[]>("list_history"); renderHistory(); } catch { /* Ignore unavailable storage. */ } }
+async function unlockHistory() {
+  const master = $<HTMLInputElement>("history-master").value;
+  $("history-lock-state").dataset.transient = "";
+  if (!master) { $("history-lock-state").textContent = "请先输入统一密码"; return; }
+  unlockedPasswords.clear(); historyRevealed.clear();
+  const targets = historyItems.filter(item => item.sidecarExists);
+  let okCount = 0, failed = 0;
+  for (let i = 0; i < targets.length; i++) {
+    $("history-lock-state").textContent = `正在解锁 ${i + 1}/${targets.length}…`;
+    try { const pwd = await invoke<string>("read_history_password", { path: targets[i].sidecarPath, masterPassword: master }); unlockedPasswords.set(targets[i].sidecarPath, pwd); okCount++; }
+    catch { failed++; if (i === 0) break; }
+  }
+  if (okCount > 0) { unlockedMaster = master; $<HTMLInputElement>("history-master").value = ""; $("history-lock-state").dataset.transient = ""; }
+  else $("history-lock-state").dataset.transient = targets.length ? "统一密码不正确，无法解开备份" : "当前没有可解锁的备份文件";
+  renderHistory();
+  if (okCount === 0) $("history-lock-state").textContent = targets.length ? "统一密码不正确，无法解开备份" : "当前没有可解锁的备份文件";
+  else if (failed > 0) { $("history-lock-state").dataset.transient = ""; $("history-lock-state").textContent = `已解锁 ${okCount} 条（${failed} 条失败）`; }
+}
+function setHistoryOpen(open: boolean) {
+  $("history-panel").hidden = !open; $("history-toggle").setAttribute("aria-expanded", String(open));
+  if (open) { setAppearanceOpen(false); void loadHistory(); }
+}
+$("save-password").addEventListener("change", () => { const checked = $<HTMLInputElement>("save-password").checked; $("master-password-wrap").hidden = !checked; if (checked && unlockedMaster) $<HTMLInputElement>("master-password").value = unlockedMaster; validate(); });
+$("master-password").addEventListener("input", () => validate());
+$("history-toggle").addEventListener("click", () => setHistoryOpen($("history-panel").hidden));
+$("history-close").addEventListener("click", () => setHistoryOpen(false));
+$("history-refresh").addEventListener("click", () => void loadHistory());
+$("history-search").addEventListener("input", () => renderHistory());
+$("history-master").addEventListener("keydown", event => { if (event.key === "Enter") void unlockHistory(); });
+$("history-unlock").addEventListener("click", () => void unlockHistory());
+$("history-lock").addEventListener("click", () => { unlockedPasswords.clear(); historyRevealed.clear(); unlockedMaster = ""; renderHistory(); });
+$("history-change-master").addEventListener("click", async () => {
+  const current = window.prompt("输入当前统一密码（会用它先解开全部备份）："); if (!current) return;
+  const next = window.prompt("输入新的统一密码（所有备份将用它重新加密）："); if (!next || !next.trim()) return;
+  try { const count = await invoke<number>("rekey_history", { currentPassword: current, newPassword: next.trim() }); unlockedPasswords.clear(); historyRevealed.clear(); unlockedMaster = ""; renderHistory(); window.alert(`已用新统一密码重新加密 ${count} 份口令备份`); }
+  catch (error) { window.alert(String(error)); }
+});
+$("history-open-folder").addEventListener("click", () => { void invoke("reveal_history_path", { target: null, folderOnly: true }); });
+$("history-clear").addEventListener("click", async () => { if (window.confirm("确定清空全部历史记录及旁边的 .pwd 口令备份吗？（加密包本身不会被删除，此操作不可恢复）")) { await invoke("clear_history", { removeFiles: true }); unlockedPasswords.clear(); renderHistory(); await loadHistory(); } });
+$("history-list").addEventListener("click", async event => {
+  const button = (event.target as HTMLElement).closest("button[data-action]") as HTMLButtonElement | null;
+  const card = button?.closest(".history-card") as HTMLElement | null;
+  if (!button || !card) return;
+  const item = historyItems.find(entry => entry.id === card.dataset.id); if (!item) return;
+  const action = button.dataset.action;
+  if (action === "reveal") { if (historyRevealed.has(item.id)) historyRevealed.delete(item.id); else historyRevealed.add(item.id); renderHistory(); }
+  else if (action === "copy") { const pwd = unlockedPasswords.get(item.sidecarPath); if (pwd !== undefined) { await navigator.clipboard.writeText(pwd); button.textContent = "已复制"; setTimeout(() => { button.textContent = "复制口令"; }, 1500); } }
+  else if (action === "path") { await navigator.clipboard.writeText(item.archivePath); button.textContent = "已复制"; setTimeout(() => { button.textContent = "复制路径"; }, 1500); }
+  else if (action === "locate") { if (item.archiveExists) void invoke("reveal_history_path", { target: item.archivePath, folderOnly: false }); else button.textContent = "文件已不在原处"; }
+  else if (action === "delete") { if (window.confirm("删除这条记录，并删除旁边的 .pwd 口令备份？加密包本身不会被删除。")) { await invoke("delete_history_entry", { id: item.id, removeFiles: true }); unlockedPasswords.delete(item.sidecarPath); await loadHistory(); } }
+});
 loadAppearance(); applyAppearance(); updateMode("pack");
 const splash = $("splash"); let splashDismissed = false;
 function dismissSplash() { if (splashDismissed) return; splashDismissed = true; splash.classList.add("leaving"); const finish = () => { splash.hidden = true; }; splash.addEventListener("animationend", finish, { once: true }); window.setTimeout(finish, 550); }

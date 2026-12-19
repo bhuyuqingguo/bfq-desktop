@@ -201,3 +201,28 @@ fn failed_file_decryption_leaves_no_output() {
     assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn in_memory_sidecar_password_roundtrip() {
+    let plain = br#"{"password":"my-sealed-pass"}"#;
+    let mut encrypted = Vec::new();
+    let mut reader = plain.as_slice();
+    encrypt(
+        &mut reader,
+        &mut encrypted,
+        "unified-master-pw",
+        None,
+        "backup.json",
+        plain.len() as u64,
+    )
+    .unwrap();
+
+    let mut wrong_out = Vec::new();
+    let mut wrong_reader = encrypted.as_slice();
+    assert!(decrypt(&mut wrong_reader, &mut wrong_out, "wrong-master", None).is_err());
+
+    let mut out = Vec::new();
+    let mut reader2 = encrypted.as_slice();
+    decrypt(&mut reader2, &mut out, "unified-master-pw", None).unwrap();
+    assert_eq!(out, plain);
+}
